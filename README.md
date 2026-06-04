@@ -5,13 +5,17 @@
 
 <!-- badges: start -->
 
+[![CRAN
+status](https://www.r-pkg.org/badges/version/sicher)](https://CRAN.R-project.org/package=sicher)
+[![R-CMD-check](https://github.com/feddelegrand7/sicher/actions/workflows/R-CMD-check.yaml/badge.svg)](https://github.com/feddelegrand7/sicher/actions/workflows/R-CMD-check.yaml)
+
 <!-- badges: end -->
 
-**sicher** (German for *safe* or *certain*) is an R package that brings
-runtime type safety to R programming, inspired by TypeScript for
-JavaScript. Declare types for your variables and have them enforced
-automatically on every assignment, catching type errors early and making
-your code more robust and self-documenting. 🛡️
+**sicher** (German for *safe* or *certain* and pronounced *zeesher*) is
+an R package that brings runtime type safety to R programming, inspired
+by TypeScript for JavaScript. Declare types for your variables and have
+them enforced automatically on every assignment, catching type errors
+early and making your code more robust and self-documenting. 🛡️
 
 **sicher** implements runtime type safety in R by attaching types to
 variables via active bindings rather than traditional attributes or
@@ -29,7 +33,13 @@ data frame schemas).
 
 ## 📦 Installation
 
-Install the development version from GitHub:
+You can install the `sicher` package from `CRAN` with:
+
+``` r
+install.packages("sicher")
+```
+
+or install the development version from GitHub:
 
 ``` r
 # install.packages("devtools")
@@ -113,6 +123,70 @@ middle_name <- 123                            # Error: not string or null
 #> Received: 123
 ```
 
+#### 🚫 `NonNA()` — reject NA values
+
+Prevents any `NA` from entering a typed variable — a common source of
+silent bugs in data pipelines. The underlying type is validated first;
+`NonNA` adds an extra NA-free guarantee on top.
+
+``` r
+salary %:% NonNA(Numeric) %<-% c(1800, 2300, 4000)
+salary <- c(1800, NA, 4000)   # Error: value contains NA(s)
+#> Error: Type error: expected non_na<numeric> (no NA values), but value contains NA(s)
+```
+
+Composes freely with other modifiers:
+
+``` r
+clean_tag %:% NonNA(Scalar(String)) %<-% "admin"
+clean_tag <- NA_character_   # Error
+#> Error: Type error: expected non_na<scalar<string>> (no NA values), but value contains NA(s)
+```
+
+#### 📐 `Between(min, max)` — closed-interval range
+
+Accepts numeric values within the closed interval `[min, max]`. Every
+element of a vector must satisfy the bounds. `NA` values are always
+rejected.
+
+``` r
+age   %:% Between(0, 150)   %<-% 30
+score %:% Between(0.0, 1.0) %<-% 0.95
+score <- 1.5    # Error: 1.5 is outside [0, 1]
+#> Error: Type error: expected between[0, 1], but value [1.5] is outside [0, 1]
+score <- NA     # Error: value contains NA(s)
+#> Error: Type error: Expected between[0, 1], got bool
+#> Received: NA
+```
+
+#### 🔍 `Matches(pattern)` — regex-constrained strings
+
+Validates every element of a character vector against a Perl-compatible
+regex. The pattern is compiled eagerly at construction time, so typos in
+the regex are caught immediately. An empty `character(0)` passes
+vacuously; pair with `NonEmpty()` to also require at least one element.
+
+``` r
+email %:% Matches("^[^@]+@[^@]+\\.[^@]+$") %<-% "user@example.com"
+email <- "not-an-email"   # Error: does not match pattern
+#> Error: Type error: expected matches("^[^@]+@[^@]+\.[^@]+$"), but value ["not-an-email"] does not match the pattern
+
+hex_color %:% NonEmpty(Matches("^#[0-9A-Fa-f]{6}$")) %<-% c("#FF5733", "#1A2B3C")
+```
+
+#### 📭 `NonEmpty()` — reject empty vectors and lists
+
+Rejects zero-length vectors, strings, and lists. For data frames it
+checks `nrow > 0`. The base type is validated first, then the length is
+checked.
+
+``` r
+tags %:% NonEmpty(String) %<-% c("r", "types")
+tags <- character(0)   # Error: length > 0
+#> Error: Type error: expected non_empty<string> (length > 0), but got an empty value
+tags <- "r"            # OK — length 1 is fine
+```
+
 ### 🔀 Union Types
 
 Accept more than one type with `|`:
@@ -141,6 +215,25 @@ priority <- 3            # OK
 priority <- 5            # Error
 #> Error: Type error in 'priority': Expected enum[1, 2, 3], got double
 #> Received: 5
+```
+
+### 🔒 Literal Types
+
+Use `Literal()` when the value itself is part of the type, similar to
+TypeScript literal types:
+
+``` r
+direction %:% Literal("left", "right") %<-% "left"
+direction <- "right"                 # OK
+direction <- c("left", "right")    # Error: Literal only accepts scalar values
+#> Error: Type error in 'direction': Expected literal["left", "right"], got string of length 2
+#> Received: [left, right]
+
+status_code %:% Literal(200, 404) %<-% 200
+status_code <- 404                    # OK
+status_code <- 200L                   # Error: 200L is an integer, not the double literal 200
+#> Error: Type error in 'status_code': Expected literal[200, 404], got integer
+#> Received: 200
 ```
 
 ### 📏 Size-constrained Vectors
@@ -173,6 +266,33 @@ person <- list(name = "Bob")   # Error: missing required field 'age'
 #> Details: Missing required field(s): age (expected fields: name, age)
 #> Received: list with fields: [name]
 ```
+
+Use `extend()` when a new schema should reuse an existing list type
+instead of redefining every field:
+
+``` r
+Employee <- extend(Person, list(
+  role       = String,
+  department = Optional(String)
+))
+
+employee %:% Employee %<-% list(
+  name = "Alice",
+  age = 30,
+  role = "Engineer"
+)
+
+employee <- list(
+  name = "Alice",
+  age = 30,
+  role = "Engineer",
+  department = "Platform"
+)
+```
+
+If `extra` reuses a field name from the base type, the new field
+definition overrides the old one and `extend()` emits a warning so the
+change is explicit.
 
 ### 🗄️ Data Frame Schemas
 
@@ -241,9 +361,10 @@ value <- -1   # Error
 #> Received: -1
 ```
 
-Use `Enum()` when the allowed set is fixed and finite. Reach for
-`create_type()` when the rule is more general than membership in a
-predefined list.
+Use `Literal()` for TypeScript-style exact scalar values, `Enum()` for
+membership in a finite set that may also allow vectors of allowed
+values, and `create_type()` when the rule is more general than
+membership in a predefined list.
 
 ## 🔤 Typed Functions
 

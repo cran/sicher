@@ -1,12 +1,13 @@
-efdf386ddc30a25ee02687c80226174d *DESCRIPTION
+131908ddb43e606e27eae3ce9ea826b6 *DESCRIPTION
 0ba297318b4684cd4b1ee481cc6e576e *LICENSE
-c347287d24b9c31d591b2a5c517b1a73 *NAMESPACE
-946b674dc02b1f4691d30ca2ef84c1af *NEWS.md
+45a15f6c5d69285ecef1f4c2d0ed2345 *NAMESPACE
+eebbc8a44e96fb6ef2366d3d615e2abf *NEWS.md
 abf875a2a613ae2c58cc947410ce250e *R/infer_type.R
-c68296a50ca7b8e8846262e7c7fbb877 *R/main.R
+e10901f8547f59fe282570ee7d293238 *R/main.R
 dfce19fc8843d85b689d8ae2369dcda3 *R/zzz.R
-db407b7cc1ac4dd0dae41b849da4bda4 *README.md
+3bd4ad430a48f0652f84f5414668606b *README.md
 48ba9a37a88b76a9787171833cde17ea *man/Any.Rd
+fedaaf8eea8e88e202a39c3f11ad351c *man/Between.Rd
 1e24d3082af8243eb01b4dd2da2a7e0f *man/Bool.Rd
 69e7e7c6e2617d9094576e4ad7c5a6a2 *man/DataFrame.Rd
 0306e94ffc564c3be4263a39f75f662b *man/Double.Rd
@@ -15,6 +16,10 @@ db407b7cc1ac4dd0dae41b849da4bda4 *README.md
 d5597494c607b5bf238c9f781fde6460 *man/Integer.Rd
 63a6edf981cb1f6b1b42fa0fe3e47516 *man/List.Rd
 d66974addeb863c71394cf4a9df59427 *man/ListOf.Rd
+0dff187af7c042ad9da716f76b14e75b *man/Literal.Rd
+cb475ca82fe0f05a24baef2692be9e10 *man/Matches.Rd
+d64f00ddd633a62e013a4aeb1b931f4e *man/NonEmpty.Rd
+a1c705b74b4e6ac7feaa7c190f3d5663 *man/NonNA.Rd
 f6343584b14649446cb238efccbd3832 *man/Null.Rd
 ff7a9bb2e9fdafb431ea943c26623238 *man/Numeric.Rd
 29b07f1faedb8efae701da6847a00824 *man/Optional.Rd
@@ -25,6 +30,7 @@ b879bc9c7d97f31be38854fb32aa8456 *man/String.Rd
 cb2326560337250a8d203db4462912d0 *man/create_dataframe_type.Rd
 118b80a271cc927c619692fc0fbc5f19 *man/create_list_type.Rd
 f4eab6c42f21a44b66f2b459686ed499 *man/create_type.Rd
+7f703fc315ac5f4262ecdbc8ebdb3017 *man/extend.Rd
 ddfc4dcae6b2dc756bab0e9c997ef133 *man/figures/sicher_logo.png
 d2e9daa72cc44178a699e7433bdd16a9 *man/grapes-colon-grapes.Rd
 86f1fcc8ccedc38015aa2a55cad88953 *man/grapes-set-grapes.Rd
@@ -37,4 +43,4 @@ f2bd50b24b25e0d15cbe7842a714c100 *man/sub-.sicher_type.Rd
 dd798620a41501e1efb7c8e7bcd68367 *man/typed_function.Rd
 3fb18db1a8dd56512bc10d4ae2667b02 *man/union-operator.Rd
 d1f5c5bbdd7441e61b625ccd8458b05d *tests/testthat.R
-08ab75d6a55e7b5a868253ac76313a92 *tests/testthat/test-sicher.R
+b6e40be9f261526a96288c4f53b4a940 *tests/testthat/test-sicher.R

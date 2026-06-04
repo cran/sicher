@@ -243,6 +243,10 @@ enum_value_matches <- function(value, allowed) {
   identical(value, allowed)
 }
 
+literal_value_matches <- function(value, allowed) {
+  identical(value, allowed)
+}
+
 #' Enum Type Factory
 #'
 #' @description
@@ -310,6 +314,67 @@ Enum <- function(...) {
         any(vapply(allowed_values, function(allowed) {
           enum_value_matches(value, allowed)
         }, logical(1)))
+      }, logical(1)))
+    }
+  )
+}
+
+#' Literal Type Factory
+#'
+#' @description
+#' Creates a literal type inspired by TypeScript literal unions. The resulting
+#' type only accepts scalar atomic values that exactly match one of the declared
+#' literals, including the underlying R storage mode. For example, `200` and
+#' `200L` are treated as different literals.
+#'
+#' @param ... Allowed scalar atomic literal values.
+#'
+#' @return A new sicher_type that checks the value is exactly one of the declared literals.
+#'
+#' @examples
+#' direction %:% Literal("left", "right") %<-% "left"
+#' direction <- "right"
+#' direction <- "left"
+#' try(direction <- c("right", "left"))
+#' status_code %:% Literal(200, 404) %<-% 200
+#' try(status_code <- 500)
+#' @export
+Literal <- function(...) {
+  allowed_values <- unname(list(...))
+
+  if (length(allowed_values) == 0) {
+    stop(
+      "Literal() requires at least one allowed value, e.g. Literal('left', 'right') or Literal(200, 404)",
+      call. = FALSE
+    )
+  }
+
+  are_scalar_atomic <- vapply(
+    allowed_values,
+    function(value) is.atomic(value) && is.null(dim(value)) && length(value) == 1,
+    logical(1)
+  )
+
+  if (!all(are_scalar_atomic)) {
+    stop(
+      "Literal() values must be scalar atomic values.",
+      call. = FALSE
+    )
+  }
+
+  type_name <- glue::glue(
+    "literal[{paste(vapply(allowed_values, format_enum_value, character(1)), collapse = ', ')}]"
+  )
+
+  create_type(
+    type_name,
+    function(x) {
+      if (!is.atomic(x) || !is.null(dim(x)) || length(x) != 1) {
+        return(FALSE)
+      }
+
+      any(vapply(allowed_values, function(allowed) {
+        literal_value_matches(x, allowed)
       }, logical(1)))
     }
   )
@@ -383,6 +448,7 @@ Enum <- function(...) {
 #'
 #' @export
 create_list_type <- function(type_spec) {
+
   if (!is.list(type_spec) || is.null(names(type_spec))) {
     stop(glue::glue(
       "`type_spec` must be a named list mapping field names to types; ",
@@ -390,6 +456,7 @@ create_list_type <- function(type_spec) {
       "Example: create_list_type(list(name = String, age = Numeric))"
     ), call. = FALSE)
   }
+
   if (any(names(type_spec) == "")) {
     stop(
       "All elements in `type_spec` must be named. ",
@@ -398,7 +465,6 @@ create_list_type <- function(type_spec) {
     )
   }
 
-  # Validate that all values are sicher_type objects
   for (i in seq_along(type_spec)) {
     if (!inherits(type_spec[[i]], "sicher_type") &&
         !inherits(type_spec[[i]], "sicher_union")) {
@@ -410,31 +476,26 @@ create_list_type <- function(type_spec) {
     }
   }
 
-  field_names <- names(type_spec)
-
-  # Separate required and optional fields
-  is_optional <- sapply(type_spec, function(t) {
+  field_names  <- names(type_spec)
+  is_optional  <- sapply(type_spec, function(t) {
     if (inherits(t, "sicher_union")) {
-      # Check if Null is one of the types in the union
       any(sapply(t$types, function(ut) identical(ut, Null)))
     } else {
       FALSE
     }
   })
-
   required_fields <- field_names[!is_optional]
-  optional_fields <- field_names[is_optional]
-
-  type_labels <- sapply(type_spec, function(t) t$name)
-  field_parts <- glue::glue("{field_names}{ifelse(is_optional, '?', '')}: {type_labels}")
+  type_labels     <- sapply(type_spec, function(t) t$name)
+  field_parts     <- glue::glue(
+    "{field_names}{ifelse(is_optional, '?', '')}: {type_labels}"
+  )
   type_name <- glue::glue("{{{paste(field_parts, collapse = ', ')}}}")
 
-  create_type(
+  result <- create_type(
     type_name,
     function(x) {
       if (!is.list(x)) return(FALSE)
 
-      # Check that all required fields are present
       if (!all(required_fields %in% names(x))) {
         missing_fields <- setdiff(required_fields, names(x))
         details <- glue::glue(
@@ -444,7 +505,6 @@ create_list_type <- function(type_spec) {
         stop(type_error(NULL, type_name, "list", x, details), call. = FALSE)
       }
 
-      # Check that each present field has the correct type
       present_fields <- names(x)
       for (field in present_fields) {
         if (field %in% field_names) {
@@ -452,17 +512,126 @@ create_list_type <- function(type_spec) {
             return(FALSE)
           }
         } else {
-          # Extra fields are not allowed
           details <- glue::glue(
             "Unexpected field: '{field}' (valid fields: {paste(field_names, collapse = ', ')})"
           )
           stop(type_error(NULL, type_name, "list", x, details), call. = FALSE)
         }
       }
-
       TRUE
     }
   )
+
+  # Store the raw spec so extend() can retrieve it later.
+  attr(result, "sicher_spec") <- type_spec
+  result
+}
+
+#' Extend a structured list type with additional fields
+#'
+#' @description
+#' Creates a new list type by merging the field specification of an existing
+#' \code{create_list_type()} type with a set of additional fields.  Analogous
+#' to TypeScript interface extension (\code{interface Employee extends Person}).
+#'
+#' @param base A \code{sicher_type} produced by \code{create_list_type()}.
+#'   Must carry a \code{sicher_spec} attribute (all types built with the
+#'   patched \code{create_list_type()} above automatically do).
+#' @param extra A named list of additional fields in the same format accepted
+#'   by \code{create_list_type()} -- names are field names, values are
+#'   \code{sicher_type} or \code{sicher_union} objects.
+#'
+#' @return A new \code{sicher_type} whose required and optional fields are the
+#'   union of \code{base}'s fields and \code{extra}'s fields.  Fields in
+#'   \code{extra} that share a name with a field in \code{base} \emph{override}
+#'   the base field's type (with a warning so the shadowing is never silent).
+#'
+#' @examples
+#' Person <- create_list_type(list(
+#'   name = String,
+#'   age  = Numeric
+#' ))
+#'
+#' # Basic extension
+#' Employee <- extend(Person, list(
+#'   role       = String,
+#'   department = Optional(String)
+#' ))
+#'
+#' emp %:% Employee %<-% list(name = "Alice", age = 30, role = "Engineer")
+#'
+#' # Multi-level extension
+#' Manager <- extend(Employee, list(
+#'   reports = Numeric   # number of direct reports
+#' ))
+#'
+#' mgr %:% Manager %<-% list(
+#'   name = "Bob", age = 45, role = "VP", reports = 12
+#' )
+#'
+#' # Field override (emits a warning)
+#' DetailedPerson <- extend(Person, list(
+#'   age = Integer   # narrows Numeric -> Integer
+#' ))
+#'
+#' @export
+extend <- function(base, extra) {
+  # ---- validate base --------------------------------------------------------
+  if (!inherits(base, "sicher_type")) {
+    stop(glue::glue(
+      "`base` must be a sicher_type produced by create_list_type(); ",
+      "got {class(base)[1]}"
+    ), call. = FALSE)
+  }
+
+  base_spec <- attr(base, "sicher_spec")
+
+  if (is.null(base_spec)) {
+    stop(
+      "`base` does not carry a field specification. ",
+      "Only types created with create_list_type() can be extended. ",
+      "Primitive types (String, Numeric, ...) and custom create_type() types ",
+      "cannot be used as a base for extend().",
+      call. = FALSE
+    )
+  }
+
+  # ---- validate extra -------------------------------------------------------
+  if (!is.list(extra) || is.null(names(extra)) || any(names(extra) == "")) {
+    stop(
+      "`extra` must be a fully named list of fields, ",
+      "e.g. list(role = String, department = Optional(String))",
+      call. = FALSE
+    )
+  }
+
+  for (i in seq_along(extra)) {
+    if (!inherits(extra[[i]], "sicher_type") &&
+        !inherits(extra[[i]], "sicher_union")) {
+      stop(glue::glue(
+        "Field '{names(extra)[i]}' in `extra` must be a sicher_type or sicher_union; ",
+        "got {class(extra[[i]])[1]}"
+      ), call. = FALSE)
+    }
+  }
+
+  # ---- warn on overridden fields --------------------------------------------
+  overridden <- intersect(names(base_spec), names(extra))
+  if (length(overridden) > 0) {
+    warning(glue::glue(
+      "extend(): the following field(s) from the base type are being overridden: ",
+      "{paste(overridden, collapse = ', ')}. ",
+      "The extra type will take precedence."
+    ), call. = FALSE)
+  }
+
+  # ---- merge: base first, extra fields win on collision --------------------
+  merged_spec <- c(
+    base_spec[setdiff(names(base_spec), names(extra))],
+    extra
+  )
+
+  create_list_type(merged_spec)
 }
 
 #' Create a Data Frame Type with Column Specification
@@ -596,6 +765,250 @@ Scalar <- function(type) {
   create_type(
     glue::glue("scalar<{type$name}>"),
     function(x) length(x) == 1 && type$check(x)
+  )
+}
+
+#' NonNA modifier — reject values containing NAs
+#'
+#' @description
+#' Creates a type that accepts only non-NA values of the underlying type.
+#' Any element equal to \code{NA} causes an immediate error, making silent NA
+#' propagation impossible in typed pipelines.
+#'
+#' @param type A \code{sicher_type} or \code{sicher_union} object.
+#'
+#' @return A new \code{sicher_type} that first validates the underlying type,
+#'   then rejects any value that contains at least one \code{NA}.
+#'
+#' @examples
+#' salary %:% NonNA(Numeric) %<-% c(1800, 2300, 4000)
+#' try(salary <- c(1800, NA, 4000))  # Error: value contains NA(s)
+#'
+#' # Composable with other modifiers
+#' tag %:% NonNA(Scalar(String)) %<-% "admin"
+#'
+#' @export
+NonNA <- function(type) {
+  if (!inherits(type, "sicher_type") && !inherits(type, "sicher_union")) {
+    stop(glue::glue(
+      "NonNA() requires a sicher_type or sicher_union argument ",
+      "(e.g. NonNA(Numeric), NonNA(String)); got {class(type)[1]}"
+    ), call. = FALSE)
+  }
+  base_name <- type$name
+  create_type(
+    glue::glue("non_na<{base_name}>"),
+    function(x) {
+      check_type(x, type)
+      if (anyNA(x)) {
+        stop(
+          glue::glue(
+            "Type error: expected non_na<{base_name}> (no NA values), ",
+            "but value contains NA(s)"
+          ),
+          call. = FALSE
+        )
+      }
+      TRUE
+    }
+  )
+}
+
+#' Between — closed-interval numeric range constraint
+#'
+#' @description
+#' Creates a type that accepts numeric values within the closed interval
+#' \code{[min, max]}. Every element of a vector must satisfy the bounds.
+#' NA values are always rejected.
+#'
+#' @param min A single non-NA numeric scalar giving the lower bound (inclusive).
+#' @param max A single non-NA numeric scalar giving the upper bound (inclusive).
+#'
+#' @return A new \code{sicher_type} that checks the value is numeric, NA-free,
+#'   and that all elements lie within \code{[min, max]}.
+#'
+#' @examples
+#' age   %:% Between(0, 150)   %<-% 30
+#' score %:% Between(0.0, 1.0) %<-% 0.95
+#' try(score <- 1.5)   # Error: 1.5 is outside [0, 1]
+#' try(score <- NA_real_)  # Error: value contains NA(s)
+#'
+#' # Works with integer storage (is.numeric(1L) is TRUE in R)
+#' count %:% Between(0L, 100L) %<-% 42L
+#'
+#' @export
+Between <- function(min, max) {
+  if (!is.numeric(min) || length(min) != 1 || is.na(min)) {
+    stop(
+      "`min` must be a single non-NA numeric scalar (e.g. Between(0, 100))",
+      call. = FALSE
+    )
+  }
+  if (!is.numeric(max) || length(max) != 1 || is.na(max)) {
+    stop(
+      "`max` must be a single non-NA numeric scalar (e.g. Between(0, 100))",
+      call. = FALSE
+    )
+  }
+  if (min > max) {
+    stop(glue::glue("`min` ({min}) must be <= `max` ({max})"), call. = FALSE)
+  }
+  type_name <- glue::glue("between[{min}, {max}]")
+  create_type(
+    type_name,
+    function(x) {
+      if (!is.numeric(x)) {
+        stop(type_error(NULL, type_name, get_type_name(x), x), call. = FALSE)
+      }
+      if (anyNA(x)) {
+        stop(
+          glue::glue(
+            "Type error: expected {type_name} (no NA values), ",
+            "but value contains NA(s)"
+          ),
+          call. = FALSE
+        )
+      }
+      out_of_range <- x[x < min | x > max]
+      if (length(out_of_range) > 0) {
+        preview <- paste(utils::head(out_of_range, 5), collapse = ", ")
+        if (length(out_of_range) > 5) preview <- paste0(preview, ", ...")
+        noun <- if (length(out_of_range) == 1) "value" else "values"
+        verb <- if (length(out_of_range) == 1) "is"    else "are"
+        stop(
+          glue::glue(
+            "Type error: expected {type_name}, ",
+            "but {noun} [{preview}] {verb} outside [{min}, {max}]"
+          ),
+          call. = FALSE
+        )
+      }
+      TRUE
+    }
+  )
+}
+
+#' Matches — regex-constrained string type
+#'
+#' @description
+#' Creates a type that accepts only character vectors whose every element
+#' matches the given Perl-compatible regular expression. NA elements are
+#' always rejected. An empty character vector \code{character(0)} passes
+#' vacuously; combine with \code{NonEmpty()} if you need at least one element.
+#'
+#' @param pattern A single non-NA character string used as a PCRE regex
+#'   (passed to \code{grepl(..., perl = TRUE)}).
+#'
+#' @return A new \code{sicher_type} that validates every element against
+#'   \code{pattern}.
+#'
+#' @examples
+#' email %:% Matches("^[^@]+@[^@]+\\.[^@]+$") %<-% "user@example.com"
+#' try(email <- "not-an-email")   # Error: does not match pattern
+#'
+#' hex %:% Matches("^#[0-9A-Fa-f]{6}$") %<-% "#FF5733"
+#'
+#' # Combine with NonEmpty to also require at least one element
+#' tags %:% NonEmpty(Matches("^[a-z]+$")) %<-% c("foo", "bar")
+#'
+#' @export
+Matches <- function(pattern) {
+  if (!is.character(pattern) || length(pattern) != 1 || is.na(pattern)) {
+    stop(
+      "`pattern` must be a single non-NA character string ",
+      "(e.g. Matches(\"^[A-Z]+$\"))",
+      call. = FALSE
+    )
+  }
+  tryCatch(
+    withCallingHandlers(
+      grepl(pattern, "", perl = TRUE),
+      warning = function(w) stop(conditionMessage(w), call. = FALSE)
+    ),
+    error = function(e) stop(
+      glue::glue("Invalid regex in Matches(): {conditionMessage(e)}"),
+      call. = FALSE
+    )
+  )
+  type_name <- glue::glue("matches(\"{pattern}\")")
+  create_type(
+    type_name,
+    function(x) {
+      if (!is.character(x)) {
+        stop(type_error(NULL, type_name, get_type_name(x), x), call. = FALSE)
+      }
+      if (anyNA(x)) {
+        stop(
+          glue::glue(
+            "Type error: expected {type_name}, but value contains NA(s)"
+          ),
+          call. = FALSE
+        )
+      }
+      failing <- x[!grepl(pattern, x, perl = TRUE)]
+      if (length(failing) > 0) {
+        quoted  <- encodeString(utils::head(failing, 3), quote = "\"")
+        preview <- paste(quoted, collapse = ", ")
+        if (length(failing) > 3) preview <- paste0(preview, ", ...")
+        noun <- if (length(failing) == 1) "value" else "values"
+        verb <- if (length(failing) == 1) "does"  else "do"
+        stop(
+          glue::glue(
+            "Type error: expected {type_name}, ",
+            "but {noun} [{preview}] {verb} not match the pattern"
+          ),
+          call. = FALSE
+        )
+      }
+      TRUE
+    }
+  )
+}
+
+#' NonEmpty modifier — require a non-empty value
+#'
+#' @description
+#' Creates a type that first validates the underlying type, then rejects
+#' empty values. For data frames "empty" means zero rows (\code{nrow == 0});
+#' for all other objects it means \code{length == 0}.
+#'
+#' @param type A \code{sicher_type} or \code{sicher_union} object.
+#'
+#' @return A new \code{sicher_type} that rejects zero-length (or zero-row)
+#'   values after the base type check passes.
+#'
+#' @examples
+#' tags %:% NonEmpty(String) %<-% c("r", "types")
+#' try(tags <- character(0))   # Error: value must be non-empty
+#'
+#' items %:% NonEmpty(List) %<-% list(1, 2)
+#' try(items <- list())        # Error: value must be non-empty
+#'
+#' @export
+NonEmpty <- function(type) {
+  if (!inherits(type, "sicher_type") && !inherits(type, "sicher_union")) {
+    stop(glue::glue(
+      "NonEmpty() requires a sicher_type or sicher_union argument ",
+      "(e.g. NonEmpty(String), NonEmpty(List)); got {class(type)[1]}"
+    ), call. = FALSE)
+  }
+  base_name <- type$name
+  create_type(
+    glue::glue("non_empty<{base_name}>"),
+    function(x) {
+      check_type(x, type)
+      n <- if (is.data.frame(x)) nrow(x) else length(x)
+      if (n == 0L) {
+        stop(
+          glue::glue(
+            "Type error: expected non_empty<{base_name}> (length > 0), ",
+            "but got an empty value"
+          ),
+          call. = FALSE
+        )
+      }
+      TRUE
+    }
   )
 }
 
