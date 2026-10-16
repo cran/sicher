@@ -1,7 +1,7 @@
 Package: sicher
 Type: Package
 Title: Runtime Type Checking
-Version: 0.1.1
+Version: 0.2.0
 Authors@R: 
     person(given = c("Mohamed", "El", "Fodil"),
            family = "Ihaddaden",
@@ -18,11 +18,12 @@ Encoding: UTF-8
 URL: https://github.com/feddelegrand7/sicher
 BugReports: https://github.com/feddelegrand7/sicher/issues
 RoxygenNote: 7.3.2
-Imports: glue (>= 1.8.0)
-Suggests: testthat
+Depends: R (>= 4.0.0)
+Imports: glue (>= 1.8.0), methods, utils
+Suggests: jsonlite, testthat, withr
 NeedsCompilation: no
-Packaged: 2026-06-04 10:21:58 UTC; mohamedelfodilihaddaden
+Packaged: 2026-10-16 12:24:48 UTC; mohamedelfodilihaddaden
 Author: Mohamed El Fodil Ihaddaden [aut, cre]
 Maintainer: Mohamed El Fodil Ihaddaden <ihaddaden.fodeil@gmail.com>
 Repository: CRAN
-Date/Publication: 2026-06-04 10:40:02 UTC
+Date/Publication: 2026-10-16 13:20:07 UTC
