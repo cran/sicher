@@ -1,7 +1,7 @@
 Package: sicher
 Type: Package
 Title: Runtime Type Checking
-Version: 0.2.0
+Version: 0.3.0
 Authors@R: 
     person(given = c("Mohamed", "El", "Fodil"),
            family = "Ihaddaden",
@@ -22,8 +22,8 @@ Depends: R (>= 4.0.0)
 Imports: glue (>= 1.8.0), methods, utils
 Suggests: jsonlite, testthat, withr
 NeedsCompilation: no
-Packaged: 2026-10-16 12:24:48 UTC; mohamedelfodilihaddaden
+Packaged: 2026-12-14 15:10:15 UTC; mohamedelfodilihaddaden
 Author: Mohamed El Fodil Ihaddaden [aut, cre]
 Maintainer: Mohamed El Fodil Ihaddaden <ihaddaden.fodeil@gmail.com>
 Repository: CRAN
-Date/Publication: 2026-10-16 13:20:07 UTC
+Date/Publication: 2026-12-14 15:30:02 UTC

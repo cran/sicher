@@ -10,6 +10,7 @@ User <- create_list_type(list(
 
 testthat::test_that("Pick and Omit select fields", {
   Preview <- Pick(User, "id", "name")
+  
   testthat::expect_equal(names(attr(Preview, "sicher_spec")), c("id", "name"))
   testthat::expect_true(check_type(list(id = 1L, name = "a"), Preview))
   testthat::expect_error(check_type(list(id = 1L, name = "a", email = "e"), Preview), "Unexpected field")
